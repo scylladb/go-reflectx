@@ -88,8 +88,8 @@ func TestBasicEmbedded(t *testing.T) {
 		t.Errorf("Expecting %d, got %d", z.Bar.Foo.A, ival(v))
 	}
 	v = m.FieldByName(zv, "Bar.C")
-	if _, ok := v.Interface().(int); ok {
-		t.Errorf("Expecting Bar.C to not exist")
+	if v.IsValid() {
+		t.Errorf("Expecting Bar.C to not exist, got %v", v.Type())
 	}
 
 	fi := fields.GetByPath("Bar.C")
@@ -207,8 +207,8 @@ func TestNestedStruct(t *testing.T) {
 		t.Errorf("Expecting %s, got %s", post.Author, v.Interface().(string))
 	}
 	v = m.FieldByName(pv, "title")
-	if _, ok := v.Interface().(string); ok {
-		t.Errorf("Expecting field to not exist")
+	if v.IsValid() {
+		t.Errorf("Expecting field to not exist, got %v", v.Type())
 	}
 	v = m.FieldByName(pv, "asset.title")
 	if v.Interface().(string) != post.Asset.Title {
@@ -558,6 +558,14 @@ func TestGetByTraversal(t *testing.T) {
 		},
 		{
 			Index:     []int{3, 4, 5},
+			ExpectNil: true,
+		},
+		{
+			Index:     []int{-1},
+			ExpectNil: true,
+		},
+		{
+			Index:     []int{1, -1},
 			ExpectNil: true,
 		},
 		{
@@ -973,5 +981,56 @@ func BenchmarkTraversalsByNameFunc(b *testing.B) {
 		if l != len(names) {
 			b.Errorf("expected %d values, got %d", len(names), l)
 		}
+	}
+}
+
+func TestParseNameExactTagKeyMatch(t *testing.T) {
+	type S struct {
+		ID   int    `mydb:"custom"`
+		Name string `json:"jsonname"`
+		Tag  string `mytag:"x"`
+	}
+	m := NewMapper("db")
+	tm := m.TypeMap(reflect.TypeOf(S{}))
+	if fi, ok := tm.Names["ID"]; !ok {
+		t.Errorf("field ID dropped from Names: %+v", tm.Names)
+	} else if fi.Name != "ID" {
+		t.Errorf("field ID mapped to %q, want %q", fi.Name, "ID")
+	}
+	if _, ok := tm.Names["Name"]; !ok {
+		t.Errorf("field Name dropped from Names: %+v", tm.Names)
+	}
+
+	m = NewMapper("tag")
+	tm = m.TypeMap(reflect.TypeOf(S{}))
+	if _, ok := tm.Names["Tag"]; !ok {
+		t.Errorf("field Tag dropped from Names for tag name with suffix collision: %+v", tm.Names)
+	}
+
+	// A tag with the right key must still be honoured.
+	type T struct {
+		Renamed int `db:"renamed"`
+	}
+	tm = NewMapper("db").TypeMap(reflect.TypeOf(T{}))
+	if fi, ok := tm.Names["renamed"]; !ok {
+		t.Errorf("tag db:\"renamed\" not honoured: %+v", tm.Names)
+	} else if fi.Name != "renamed" {
+		t.Errorf("field mapped to %q, want %q", fi.Name, "renamed")
+	}
+}
+
+func TestFieldByNameMissingReturnsZeroValue(t *testing.T) {
+	type S struct {
+		ID   int
+		Name string
+	}
+	m := NewMapper("db")
+	v := reflect.ValueOf(S{ID: 42, Name: "alice"})
+	got := m.FieldByName(v, "nonexistent")
+	if got.IsValid() {
+		t.Errorf("FieldByName(nonexistent) returned valid %v (%+v), want zero reflect.Value", got.Type(), got.Interface())
+	}
+	if got := m.FieldByName(v, "ID"); !got.IsValid() || got.Int() != 42 {
+		t.Errorf("FieldByName(ID) = %v, want 42", got)
 	}
 }

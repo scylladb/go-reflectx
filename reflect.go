@@ -54,7 +54,7 @@ func (f StructMap) GetByTraversal(index []int) *FieldInfo {
 
 	tree := f.Tree
 	for _, i := range index {
-		if i >= len(tree.Children) || tree.Children[i] == nil {
+		if i < 0 || i >= len(tree.Children) || tree.Children[i] == nil {
 			return nil
 		}
 		tree = tree.Children[i]
@@ -137,7 +137,7 @@ func (m *Mapper) FieldByName(v reflect.Value, name string) reflect.Value {
 	tm := m.TypeMap(v.Type())
 	fi, ok := tm.Names[name]
 	if !ok {
-		return v
+		return reflect.Value{}
 	}
 	return FieldByIndexes(v, fi.Index)
 }
@@ -299,12 +299,10 @@ func parseName(field reflect.StructField, tagName string, mapFunc, tagMapFunc ma
 	//    If the tag does not have the conventional format,
 	//    the value returned by Get is unspecified.
 	// which doesn't sound great.
-	if !strings.Contains(string(field.Tag), tagName+":") {
+	tag, ok := field.Tag.Lookup(tagName)
+	if !ok {
 		return "", fieldName
 	}
-
-	// at this point we're fairly sure that we have a tag, so lets pull it out
-	tag = field.Tag.Get(tagName)
 
 	// if we have a mapper function, call it on the whole tag
 	// XXX: this is a change from the old version, which pulled out the name
